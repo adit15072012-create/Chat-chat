@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>RoomChat — Private P2P Chat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Outfit:wght@300;400;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#080b10;
+  --surface:#0f1319;
+  --card:#151b24;
+  --border:rgba(255,255,255,0.08);
+  --accent:#00f5c4;
+  --accent2:#7c6dfa;
+  --danger:#ff5f6d;
+  --text:#f0f4f8;
+  --muted:rgba(240,244,248,0.4);
+  --r:14px;
+}
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'Outfit',sans-serif;
+  font-size:15px;
+}
+
+/* ── BACKGROUND MESH ── */
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(ellipse 70% 60% at 10% 10%, rgba(0,245,196,0.07) 0%,transparent 55%),
+    radial-gradient(ellipse 60% 50% at 90% 90%, rgba(124,109,250,0.07) 0%,transparent 55%),
+    radial-gradient(ellipse 40% 40% at 50% 50%, rgba(0,245,196,0.03) 0%,transparent 60%);
+}
+/* dot grid */
+body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:radial-gradient(rgba(255,255,255,0.06) 1px,transparent 1px);
+  background-size:28px 28px;
+}
+
+/* ── SCREENS ── */
+.screen{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:1.5rem}
+.screen.off{display:none!important}
+
+/* ══════════════════════════════
+   HOME SCREEN
+══════════════════════════════ */
+#home{flex-direction:column;gap:0}
+
+.home-wrap{
+  width:100%;max-width:440px;
+  display:flex;flex-direction:column;gap:1.75rem;
+  animation:fadeUp .5s ease both;
+}
+@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+
+.brand{text-align:center}
+.brand-logo{
+  font-family:'Outfit',sans-serif;
+  font-weight:800;
+  font-size:clamp(2.8rem,10vw,4.2rem);
+  letter-spacing:-0.04em;
+  line-height:1;
+  background:linear-gradient(135deg,var(--accent) 0%,var(--accent2) 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.brand-tag{
+  font-family:'Space Mono',monospace;
+  font-size:.65rem;letter-spacing:.3em;
+  color:var(--muted);text-transform:uppercase;margin-top:.5rem;
+}
+
+.tabs{
+  display:flex;gap:.5rem;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:.35rem;
+}
+.tab{
+  flex:1;padding:.6rem;border-radius:10px;
+  font-family:'Outfit',sans-serif;font-weight:600;font-size:.85rem;
+  border:none;cursor:pointer;transition:all .2s;
+  color:var(--muted);background:none;
+}
+.tab.active{background:var(--card);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+
+.panel{display:none;flex-direction:column;gap:1rem}
+.panel.show{display:flex}
+
+.field{display:flex;flex-direction:column;gap:.45rem}
+.field label{
+  font-family:'Space Mono',monospace;
+  font-size:.6rem;letter-spacing:.2em;color:var(--muted);text-transform:uppercase;
+}
+.inp{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:10px;
+  padding:.8rem 1rem;
+  color:var(--text);
+  font-family:'Outfit',sans-serif;font-size:.95rem;
+  outline:none;width:100%;
+  transition:border-color .2s;
+}
+.inp:focus{border-color:rgba(0,245,196,.45)}
+.inp::placeholder{color:rgba(240,244,248,.18)}
+.inp.err{border-color:rgba(255,95,109,.5)!important;animation:shake .3s ease}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+
+.name-row{display:flex;gap:.6rem}
+.name-row .inp{flex:1}
+
+.color-strip{display:flex;gap:.45rem;flex-wrap:wrap}
+.csw{
+  width:30px;height:30px;border-radius:50%;cursor:pointer;
+  border:2px solid transparent;transition:transform .15s,border-color .15s;
+  flex-shrink:0;
+}
+.csw:hover{transform:scale(1.2)}
+.csw.on{border-color:#fff;transform:scale(1.2)}
+
+.room-code-box{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:10px;
+  padding:.8rem 1rem;
+  display:flex;align-items:center;justify-content:space-between;gap:.5rem;
+}
+.room-code-val{
+  font-family:'Space Mono',monospace;
+  font-size:1.2rem;letter-spacing:.15em;color:var(--accent);font-weight:700;
+}
+.copy-btn{
+  font-family:'Space Mono',monospace;font-size:.6rem;
+  letter-spacing:.1em;color:var(--muted);
+  background:none;border:1px solid var(--border);border-radius:6px;
+  padding:.3rem .6rem;cursor:pointer;transition:all .2s;text-transform:uppercase;
+  white-space:nowrap;
+}
+.copy-btn:hover{border-color:rgba(0,245,196,.4);color:var(--accent)}
+
+.btn{
+  width:100%;padding:.85rem;border:none;border-radius:10px;cursor:pointer;
+  font-family:'Outfit',sans-serif;font-weight:700;font-size:.9rem;
+  letter-spacing:.04em;text-transform:uppercase;
+  transition:opacity .2s,transform .15s;
+}
+.btn:hover{opacity:.85;transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn-accent{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#080b10}
+.btn-outline{background:none;border:1px solid var(--border);color:var(--muted)}
+.btn-outline:hover{border-color:rgba(0,245,196,.4);color:var(--accent);opacity:1}
+
+.info-box{
+  font-size:.75rem;color:var(--muted);line-height:1.7;
+  border:1px dashed rgba(255,255,255,.08);border-radius:10px;
+  padding:.85rem 1rem;
+}
+.info-box strong{color:var(--accent)}
+
+/* status badge */
+.status-badge{
+  display:inline-flex;align-items:center;gap:.5rem;
+  font-family:'Space Mono',monospace;font-size:.65rem;letter-spacing:.1em;
+  color:var(--muted);text-transform:uppercase;
+  padding:.4rem .75rem;border-radius:20px;
+  border:1px solid var(--border);
+  background:var(--surface);
+}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.status-dot.ok{background:var(--accent);box-shadow:0 0 6px var(--accent);animation:pulse-ok 2s infinite}
+.status-dot.warn{background:#fbbf24;box-shadow:0 0 6px #fbbf24}
+.status-dot.err{background:var(--danger);box-shadow:0 0 6px var(--danger)}
+@keyframes pulse-ok{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* ══════════════════════════════
+   WAITING SCREEN
+══════════════════════════════ */
+#waiting{flex-direction:column;gap:1.5rem;text-align:center}
+.wait-card{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:20px;padding:2.5rem 2rem;
+  max-width:380px;width:100%;
+  display:flex;flex-direction:column;align-items:center;gap:1.5rem;
+  animation:fadeUp .4s ease both;
+}
+.wait-icon{
+  width:60px;height:60px;border-radius:16px;
+  background:linear-gradient(135deg,rgba(0,245,196,.15),rgba(124,109,250,.15));
+  border:1px solid rgba(0,245,196,.2);
+  display:flex;align-items:center;justify-content:center;
+  font-size:1.8rem;
+}
+.wait-title{font-family:'Outfit',sans-serif;font-weight:700;font-size:1.3rem}
+.wait-sub{font-size:.8rem;color:var(--muted);line-height:1.6}
+.share-code{
+  background:var(--surface);border:1px solid rgba(0,245,196,.25);
+  border-radius:10px;padding:1rem 1.5rem;width:100%;
+  display:flex;flex-direction:column;gap:.35rem;align-items:center;
+}
+.share-label{font-family:'Space Mono',monospace;font-size:.55rem;letter-spacing:.2em;color:var(--muted);text-transform:uppercase}
+.share-val{font-family:'Space Mono',monospace;font-size:1.5rem;letter-spacing:.2em;color:var(--accent);font-weight:700}
+.spinner{
+  width:28px;height:28px;border:2px solid rgba(0,245,196,.15);
+  border-top-color:var(--accent);border-radius:50%;
+  animation:spin 1s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ══════════════════════════════
+   CHAT SCREEN
+══════════════════════════════ */
+#chat{
+  display:none;flex-direction:column;padding:0;
+  height:100vh;position:relative;z-index:5;
+}
+#chat.visible{display:flex}
+
+.chat-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:.75rem 1.1rem;
+  border-bottom:1px solid var(--border);
+  background:rgba(8,11,16,.88);
+  backdrop-filter:blur(14px);
+  flex-shrink:0;gap:.75rem;
+}
+.hdr-left{display:flex;align-items:center;gap:.75rem}
+.hdr-av{
+  width:34px;height:34px;border-radius:9px;
+  display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:.8rem;flex-shrink:0;
+}
+.hdr-name{font-weight:700;font-size:.95rem}
+.hdr-sub{font-family:'Space Mono',monospace;font-size:.55rem;letter-spacing:.12em;color:var(--muted)}
+.hdr-right{display:flex;align-items:center;gap:.6rem}
+.online-pill{
+  display:flex;align-items:center;gap:.35rem;
+  font-family:'Space Mono',monospace;font-size:.6rem;letter-spacing:.1em;color:var(--accent);
+  background:rgba(0,245,196,.08);border:1px solid rgba(0,245,196,.18);
+  border-radius:20px;padding:.25rem .6rem;
+}
+.online-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:pulse-ok 2s infinite}
+.hdr-btn{
+  background:none;border:1px solid var(--border);border-radius:7px;
+  color:var(--muted);font-family:'Space Mono',monospace;font-size:.55rem;
+  letter-spacing:.08em;padding:.3rem .55rem;cursor:pointer;transition:all .2s;
+  text-transform:uppercase;
+}
+.hdr-btn:hover{border-color:rgba(255,95,109,.5);color:var(--danger)}
+
+/* messages */
+.msgs{
+  flex:1;overflow-y:auto;padding:1rem .85rem .5rem;
+  display:flex;flex-direction:column;gap:.35rem;
+}
+.msgs::-webkit-scrollbar{width:3px}
+.msgs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:2px}
+
+.empty{
+  margin:auto;text-align:center;opacity:.2;
+  display:flex;flex-direction:column;align-items:center;gap:.5rem;
+}
+.empty-icon{font-size:2.5rem}
+.empty-txt{font-family:'Space Mono',monospace;font-size:.65rem;letter-spacing:.15em;text-transform:uppercase}
+
+.day-sep{
+  display:flex;align-items:center;gap:.6rem;
+  font-family:'Space Mono',monospace;font-size:.55rem;letter-spacing:.15em;
+  color:var(--muted);text-transform:uppercase;margin:.5rem 0;
+}
+.day-sep::before,.day-sep::after{content:'';flex:1;height:1px;background:var(--border)}
+
+.mrow{
+  display:flex;gap:.5rem;max-width:80%;
+  animation:msgIn .18s ease-out both;
+}
+@keyframes msgIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.mrow.mine{align-self:flex-end;flex-direction:row-reverse}
+.mrow.theirs{align-self:flex-start}
+
+.mav{
+  width:26px;height:26px;border-radius:7px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:.65rem;font-weight:700;flex-shrink:0;align-self:flex-end;
+}
+.mcol{display:flex;flex-direction:column;gap:.2rem}
+.mrow.mine .mcol{align-items:flex-end}
+
+.mmeta{
+  font-family:'Space Mono',monospace;font-size:.55rem;color:var(--muted);
+  display:flex;gap:.4rem;padding:0 .15rem;
+}
+.bubble{
+  padding:.55rem .85rem;border-radius:13px;
+  font-size:.88rem;line-height:1.55;word-break:break-word;white-space:pre-wrap;
+}
+.mrow.mine .bubble{
+  border-bottom-right-radius:3px;
+  background:rgba(0,245,196,.12);border:1px solid rgba(0,245,196,.2);
+  color:#cffaf0;
+}
+.mrow.theirs .bubble{
+  border-bottom-left-radius:3px;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);
+  color:var(--text);
+}
+/* coloured theirs bubble */
+.mrow.theirs .bubble.tinted{background:var(--them-bg);border-color:var(--them-bd)}
+
+.typing-row{display:flex;gap:.5rem;align-items:flex-end;align-self:flex-start;animation:msgIn .18s ease both}
+.typing-bub{
+  display:flex;align-items:center;gap:3px;
+  padding:.55rem .75rem;border-radius:13px;border-bottom-left-radius:3px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+}
+.td{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:tb 1.2s ease-in-out infinite}
+.td:nth-child(2){animation-delay:.2s}
+.td:nth-child(3){animation-delay:.4s}
+@keyframes tb{0%,100%{opacity:.2;transform:scale(.8)}50%{opacity:1;transform:scale(1.1)}}
+
+/* input bar */
+.ibar{
+  padding:.75rem .85rem;border-top:1px solid var(--border);
+  background:rgba(8,11,16,.88);backdrop-filter:blur(14px);
+  display:flex;gap:.6rem;align-items:flex-end;flex-shrink:0;
+}
+.iwrap{
+  flex:1;display:flex;align-items:center;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:11px;padding:0 .9rem;gap:.5rem;
+  transition:border-color .2s;
+}
+.iwrap:focus-within{border-color:rgba(0,245,196,.4)}
+#msgin{
+  flex:1;background:none;border:none;outline:none;
+  color:var(--text);font-family:'Outfit',sans-serif;font-size:.9rem;
+  padding:.7rem 0;resize:none;max-height:110px;overflow-y:auto;line-height:1.5;
+}
+#msgin::placeholder{color:rgba(240,244,248,.18)}
+#msgin::-webkit-scrollbar{width:3px}
+.sbtn{
+  width:38px;height:38px;border-radius:10px;border:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:#080b10;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  font-size:1.05rem;transition:opacity .2s,transform .15s;
+}
+.sbtn:hover{opacity:.85;transform:scale(1.05)}
+.sbtn:disabled{opacity:.25;cursor:not-allowed;transform:none}
+
+/* modal */
+.modal{
+  display:none;position:fixed;inset:0;z-index:200;
+  background:rgba(0,0,0,.6);backdrop-filter:blur(5px);
+  align-items:center;justify-content:center;padding:1.5rem;
+}
+.modal.open{display:flex}
+.mbox{
+  background:var(--card);border:1px solid var(--border);border-radius:16px;
+  padding:1.5rem;max-width:300px;width:100%;
+  display:flex;flex-direction:column;gap:1rem;
+  animation:fadeUp .25s ease both;
+}
+.mtitle{font-weight:700;font-size:1.05rem}
+.mbody{font-size:.8rem;color:var(--muted);line-height:1.6}
+.macts{display:flex;gap:.5rem}
+.mcancel{
+  flex:1;background:none;border:1px solid var(--border);border-radius:8px;
+  color:var(--muted);font-family:'Outfit',sans-serif;font-size:.8rem;padding:.65rem;cursor:pointer;transition:border-color .2s;
+}
+.mcancel:hover{border-color:rgba(255,255,255,.2);color:var(--text)}
+.mdanger{
+  flex:1;background:var(--danger);border:none;border-radius:8px;
+  color:#fff;font-family:'Outfit',sans-serif;font-weight:700;font-size:.8rem;padding:.65rem;cursor:pointer;transition:opacity .2s;
+}
+.mdanger:hover{opacity:.8}
+
+/* system message */
+.sysmsg{
+  align-self:center;font-family:'Space Mono',monospace;font-size:.6rem;
+  letter-spacing:.1em;color:var(--muted);text-transform:uppercase;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:20px;padding:.25rem .8rem;margin:.25rem 0;
+}
+
+@media(max-width:480px){.mrow{max-width:90%}}
+</style>
+</head>
+<body>
+
+<!-- ══════════════ HOME SCREEN ══════════════ -->
+<div id="home" class="screen">
+  <div class="home-wrap">
+    <div class="brand">
+      <div class="brand-logo">RoomChat</div>
+      <div class="brand-tag">private · peer-to-peer · free</div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" id="tab-create" onclick="switchTab('create')">Create Room</button>
+      <button class="tab" id="tab-join" onclick="switchTab('join')">Join Room</button>
+    </div>
+
+    <!-- CREATE PANEL -->
+    <div class="panel show" id="panel-create">
+      <div class="field">
+        <label>Your name</label>
+        <input class="inp" id="c-name" type="text" placeholder="e.g. Alex" maxlength="20" autocomplete="off"/>
+      </div>
+      <div class="field">
+        <label>Your colour</label>
+        <div class="color-strip" id="c-colors"></div>
+      </div>
+      <div class="field">
+        <label>Room code (share this with your friend)</label>
+        <div class="room-code-box">
+          <span class="room-code-val" id="room-code-disp">——</span>
+          <button class="copy-btn" id="copy-code-btn" onclick="copyCode()">Copy</button>
+        </div>
+      </div>
+      <button class="btn btn-accent" onclick="createRoom()">Create &amp; Wait for Friend</button>
+      <div class="info-box">
+        Share the <strong>room code</strong> with your friend.<br/>
+        Only <strong>2 people</strong> per room. 100% free, no sign‑up.<br/>
+        Messages are sent directly — <strong>no server stores them</strong>.
+      </div>
+    </div>
+
+    <!-- JOIN PANEL -->
+    <div class="panel" id="panel-join">
+      <div class="field">
+        <label>Your name</label>
+        <input class="inp" id="j-name" type="text" placeholder="e.g. Jordan" maxlength="20" autocomplete="off"/>
+      </div>
+      <div class="field">
+        <label>Your colour</label>
+        <div class="color-strip" id="j-colors"></div>
+      </div>
+      <div class="field">
+        <label>Room code (from your friend)</label>
+        <input class="inp" id="j-code" type="text" placeholder="e.g. WOLF-4829" maxlength="12" autocomplete="off" style="font-family:'Space Mono',monospace;letter-spacing:.1em;text-transform:uppercase"/>
+      </div>
+      <button class="btn btn-accent" onclick="joinRoom()">Join Room</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ WAITING SCREEN ══════════════ -->
+<div id="waiting" class="screen off">
+  <div class="wait-card">
+    <div class="wait-icon">🔐</div>
+    <div>
+      <div class="wait-title">Waiting for your friend…</div>
+      <div class="wait-sub" style="margin-top:.4rem">Share this code — they paste it on the Join tab</div>
+    </div>
+    <div class="share-code">
+      <div class="share-label">Room code</div>
+      <div class="share-val" id="wait-code">——</div>
+    </div>
+    <div class="spinner"></div>
+    <button class="btn btn-outline" onclick="cancelWait()" style="margin-top:.25rem">Cancel</button>
+  </div>
+</div>
+
+<!-- ══════════════ CHAT SCREEN ══════════════ -->
+<div id="chat">
+  <header class="chat-header">
+    <div class="hdr-left">
+      <div class="hdr-av" id="my-av"></div>
+      <div>
+        <div class="hdr-name" id="my-hdr-name">…</div>
+        <div class="hdr-sub">ROOMCHAT · P2P PRIVATE</div>
+      </div>
+    </div>
+    <div class="hdr-right">
+      <div class="online-pill" id="online-pill" style="display:none">
+        <div class="online-dot"></div><span id="peer-pill-name">Friend</span>
+      </div>
+      <button class="hdr-btn" onclick="openClear()">Clear</button>
+      <button class="hdr-btn" onclick="leaveChat()">Leave</button>
+    </div>
+  </header>
+
+  <div class="msgs" id="msgs">
+    <div class="empty" id="empty">
+      <div class="empty-icon">💬</div>
+      <div class="empty-txt">Say hello!</div>
+    </div>
+  </div>
+
+  <div class="ibar">
+    <div class="iwrap">
+      <textarea id="msgin" rows="1" placeholder="Type a message…"></textarea>
+    </div>
+    <button class="sbtn" id="sbtn" disabled>↑</button>
+  </div>
+</div>
+
+<!-- clear modal -->
+<div class="modal" id="clr-modal">
+  <div class="mbox">
+    <div class="mtitle">Clear your chat?</div>
+    <div class="mbody">This clears messages on <em>your screen only</em>. Your friend's screen is unaffected.</div>
+    <div class="macts">
+      <button class="mcancel" onclick="closeClear()">Cancel</button>
+      <button class="mdanger" onclick="confirmClear()">Clear</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════════
+   PALETTE
+════════════════════════════════════════════════ */
+const PALETTE = [
+  "#00f5c4","#7c6dfa","#f472b6","#fbbf24",
+  "#60a5fa","#fb923c","#a3e635","#e879f9"
+];
+
+let createColor = PALETTE[0];
+let joinColor   = PALETTE[1];
+
+function buildPalette(containerId, getVal, setVal) {
+  const el = document.getElementById(containerId);
+  PALETTE.forEach((c, i) => {
+    const sw = document.createElement("div");
+    sw.className = "csw" + (c === getVal() ? " on" : "");
+    sw.style.background = c;
+    sw.onclick = () => {
+      el.querySelectorAll(".csw").forEach(s => s.classList.remove("on"));
+      sw.classList.add("on");
+      setVal(c);
+    };
+    el.appendChild(sw);
+  });
+}
+
+buildPalette("c-colors", () => createColor, c => createColor = c);
+buildPalette("j-colors", () => joinColor,   c => joinColor   = c);
+
+/* ════════════════════════════════════════════════
+   TAB SWITCHING
+════════════════════════════════════════════════ */
+function switchTab(t) {
+  document.getElementById("tab-create").classLi
